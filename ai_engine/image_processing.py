@@ -1,79 +1,60 @@
-from rembg import remove
+from rembg import remove, new_session
 from PIL import Image
-import os
-import cv2
 import numpy as np
 from sklearn.cluster import KMeans
 
+# החלפנו ל-'isnet-general' שמעולה בהסרת רקע לכל סוגי הפריטים (כולל נעליים ותיקים)
+print("טוען מודל הסרת רקע כללי ומתקדם...")
+cloth_session = new_session('isnet-general-use')
 
-def remove_background(input_image_path: str, output_image_path: str):
+def remove_background(input_path: str, output_path: str):
     """
-    הפונקציה מקבלת נתיב לתמונה מקורית, מסירה את הרקע,
-    ושומרת את התוצאה עם רקע שקוף.
+    מסירה את הרקע מהתמונה שומרת כ-PNG שקוף.
     """
     try:
-        # בדיקה שהקובץ המקורי אכן קיים
-        if not os.path.exists(input_image_path):
-            raise FileNotFoundError(f"Image not found at {input_image_path}")
+        input_img = Image.open(input_path)
 
-        # פתיחת התמונה בעזרת ספריית PIL
-        input_image = Image.open(input_image_path)
+        # שימוש במודל isnet-general עם הגדרות מתקדמות לחיתוך רך יותר בקצוות
+        output_img = remove(input_img, session=cloth_session)
 
-        # הפעלת הקסם: הסרת הרקע
-        output_image = remove(input_image)
+        output_img.save(output_path, "PNG")
+        print(f"Success! Background removed and saved to: {output_path}")
 
-        # שמירת התמונה החדשה
-        # חובה לשמור כ-PNG כדי לאפשר רקע שקוף (ב-JPG הרקע יהפוך לשחור)
-        output_image.save(output_image_path, format="PNG")
-
-        print(f"Success! Background removed and saved to: {output_image_path}")
-        return output_image_path
+        return output_path
 
     except Exception as e:
         print(f"Error removing background: {e}")
         return None
 
-
-def get_dominant_hex_color(image_path: str, k=3):
+def get_dominant_hex_color(image_path: str, k: int = 3):
     """
-    הפונקציה קוראת תמונה, מסננת את הרקע השקוף,
-    ומוצאת את הצבע הדומיננטי ביותר בפורמט HEX.
+    מחלצת את הצבע הדומיננטי באמצעות PIL (כדי לעקוף את בעיית העברית של OpenCV)
     """
     try:
-        # 1. קריאת התמונה (כולל ערוץ השקיפות - Alpha)
-        image = cv2.imread(image_path, cv2.IMREAD_UNCHANGED)
-        if image is None:
-            print("Error: Could not read the image.")
+        # פתיחה בטוחה עם PIL
+        image = Image.open(image_path).convert("RGBA")
+        img_data = np.array(image)
+
+        # סינון פיקסלים שקופים (ערוץ האלפא גדול מ-0)
+        pixels = img_data[img_data[:, :, 3] > 0]
+
+        # נשאיר רק את ה-RGB לצורך חישוב הצבע
+        pixels = pixels[:, :3]
+
+        if len(pixels) == 0:
+            print("שגיאה: התמונה שקופה לגמרי לאחר הסרת הרקע, אין צבע לחלץ.")
             return None
 
-        # 2. המרת הצבעים לפורמט הסטנדרטי של RGB
-        image = cv2.cvtColor(image, cv2.COLOR_BGRA2RGBA)
+        # הפעלת K-Means
+        kmeans = KMeans(n_clusters=k, n_init=10)
+        kmeans.fit(pixels)
 
-        # 3. שיטוח התמונה משריג (Grid) לרשימה ארוכה של פיקסלים
-        pixels = image.reshape(-1, 4)
+        # מציאת הצבע הכי נפוץ
+        counts = np.bincount(kmeans.labels_)
+        dominant_color = kmeans.cluster_centers_[np.argmax(counts)]
 
-        # 4. סינון פיקסלים שקופים: ניקח רק פיקסלים שהם אטומים (Alpha > 200)
-        opaque_pixels = pixels[pixels[:, 3] > 200]
-
-        if len(opaque_pixels) == 0:
-            return "#000000"  # צבע גיבוי שחור במקרה שהכל שקוף
-
-        # ניתוק ערוץ השקיפות עכשיו כשאנחנו בטוחים שיש לנו רק פיקסלים של הבגד
-        rgb_pixels = opaque_pixels[:, :3]
-
-        # 5. שימוש באלגוריתם K-Means כדי למצוא את K הצבעים המובילים
-        kmeans = KMeans(n_clusters=k, n_init=10, random_state=42)
-        kmeans.fit(rgb_pixels)
-
-        # 6. מציאת הצבע שהופיע הכי הרבה פעמים בתמונה
-        labels = kmeans.labels_
-        counts = np.bincount(labels)
-        dominant_cluster_index = np.argmax(counts)
-        dominant_color = kmeans.cluster_centers_[dominant_cluster_index]
-
-        # 7. המרת צבע ה-RGB (מספרים מ-0 עד 255) למחרוזת HEX
-        r, g, b = int(dominant_color[0]), int(dominant_color[1]), int(dominant_color[2])
-        hex_color = f"#{r:02x}{g:02x}{b:02x}"
+        # המרה ל-HEX
+        hex_color = "#{:02x}{:02x}{:02x}".format(int(dominant_color[0]), int(dominant_color[1]), int(dominant_color[2]))
 
         print(f"Dominant color found: {hex_color}")
         return hex_color
@@ -81,13 +62,3 @@ def get_dominant_hex_color(image_path: str, k=3):
     except Exception as e:
         print(f"Error extracting color: {e}")
         return None
-
-# --- בלוק לבדיקה מהירה של הפונקציה ---
-if __name__ == "__main__":
-    # נתיב לתמונה של בגד ששמרת במחשב כדי לבדוק (למשל חולצה עם רקע)
-    test_input = "test_shirt.jpg"
-
-    # שם הקובץ שיווצר לאחר הניקוי (חובה סיומת png)
-    test_output = "clean_shirt.png"
-
-    remove_background(test_input, test_output)

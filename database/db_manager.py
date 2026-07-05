@@ -13,7 +13,7 @@ SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
-def insert_new_item_to_db(category_id: int, hex_color: str, image_url: str):
+def insert_new_item_to_db(id_category: int, hex_color: str, image_url: str):
     """
     מקבלת את נתוני הפריט ושומרת אותם כרשומה חדשה בטבלת items.
     """
@@ -21,7 +21,7 @@ def insert_new_item_to_db(category_id: int, hex_color: str, image_url: str):
         # יצירת המילון שיישלח לטבלה.
         # (השמות כאן חייבים להיות זהים בדיוק לשמות העמודות שיצרת ב-Supabase)
         new_item_data = {
-            "category_id": category_id,
+            "id_category": id_category,
             "hex_color": hex_color,
             "image_url": image_url
         }

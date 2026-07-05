@@ -7,8 +7,7 @@ from ultralytics import YOLO
 # שימי לב לנתיבים - ודאי שהם תואמים למבנה התיקיות אצלך
 from ai_engine.image_processing import remove_background, get_dominant_hex_color
 from ai_engine.cloud_storage import upload_image_to_storage
-from db_manager import insert_new_item_to_db
-
+from database.db_manager import insert_new_item_to_db
 
 def process_new_clothing_item(image_path: str):
     print(f"--- מתחיל עיבוד לתמונה: {image_path} ---")
@@ -16,7 +15,8 @@ def process_new_clothing_item(image_path: str):
     # 1. זיהוי באמצעות YOLO
     print("1. מפעיל זיהוי AI...")
     model = YOLO("models/best.pt")  # טעינת המודל שלך
-    results = model(image_path)
+    img = Image.open(image_path)
+    results = model(img)
 
     # נוודא שהמודל אכן מצא משהו בתמונה
     if len(results[0].boxes) == 0:
@@ -33,11 +33,25 @@ def process_new_clothing_item(image_path: str):
     x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
 
     # 2. חיתוך התמונה המקורית לפי הקואורדינטות
-    print("2. חותך את הפריט מהתמונה...")
-    original_image = Image.open(image_path)
-    cropped_image = original_image.crop((x1, y1, x2, y2))
 
-    # שמירת התמונה החתוכה זמנית
+    # 2. חיתוך התמונה המקורית לפי הקואורדינטות (עם הוספת שוליים - Padding)
+    print("2. חותך את הפריט מהתמונה (כולל שוליים)...")
+    original_image = Image.open(image_path)
+
+    # שליפת גודל התמונה המקורית כדי שלא נחרוג מהגבולות
+    img_width, img_height = original_image.size
+
+    # הגדרת כמות הפיקסלים שנוסיף מסביב לבגד (אפשר לשחק עם המספר הזה)
+    padding = 20
+
+    # חישוב הקואורדינטות החדשות תוך שימוש ב-max ו-min כדי לא לחרוג מגבולות התמונה
+    x1_padded = max(0, x1 - padding)
+    y1_padded = max(0, y1 - padding)
+    x2_padded = min(img_width, x2 + padding)
+    y2_padded = min(img_height, y2 + padding)
+
+    # חיתוך ושמירה של התמונה המרווחת
+    cropped_image = original_image.crop((x1_padded, y1_padded, x2_padded, y2_padded))
     temp_cropped_path = "temp_cropped.jpg"
     cropped_image.save(temp_cropped_path)
 
@@ -73,22 +87,22 @@ def process_new_clothing_item(image_path: str):
     # 6. שמירה במסד הנתונים
     print("6. שומר נתונים ב-SQL...")
     # הערה: ייתכן שתצטרכי להמיר את yolo_class_id ל-ID האמיתי של הקטגוריה בטבלת categories שלך
-    success = insert_new_item_to_db(category_id=yolo_class_id, hex_color=hex_color, image_url=public_url)
+    success = insert_new_item_to_db(id_category=yolo_class_id, hex_color=hex_color, image_url=public_url)
 
     if success:
         print("התהליך הושלם בהצלחה! הפריט נוסף לארון.")
 
     # 7. ניקיון - מחיקת הקבצים הזמניים שנוצרו על המחשב
-    if os.path.exists(temp_cropped_path):
-        os.remove(temp_cropped_path)
-    if os.path.exists(temp_clean_path):
-        os.remove(temp_clean_path)
+    # if os.path.exists(temp_cropped_path):
+    #     os.remove(temp_cropped_path)
+    # if os.path.exists(temp_clean_path):
+    #     os.remove(temp_clean_path)
 
 
 # --- הרצת התוכנית ---
 if __name__ == "__main__":
     # שימי תמונה כלשהי של בגד בתיקייה של הפרויקט ושני את השם שלה כאן
-    test_image_path = "my_test_shirt.jpg"
+    test_image_path = "test_picture20.jpg"
 
     # נוודא שהתמונה אכן קיימת לפני שמריצים
     if os.path.exists(test_image_path):
