@@ -3,12 +3,16 @@ import uuid
 from PIL import Image
 from ultralytics import YOLO
 
-# ייבוא הפונקציות שיצרנו בקבצים השונים
-# שימי לב לנתיבים - ודאי שהם תואמים למבנה התיקיות אצלך
+# --- ייבוא הפונקציות שיצרנו בקבצים השונים ---
+# (שימי לב לוודא שהנתיבים תואמים לשמות התיקיות אצלך בפרויקט)
 from ai_engine.image_processing import remove_background, get_dominant_hex_color
 from ai_engine.cloud_storage import upload_image_to_storage
 from database.db_manager import insert_new_item_to_db
+
+# ייבוא מנוע ההמלצות
 from ai_engine.recommendation_engine import generate_style_rules
+# ייבוא תורת הצבעים מהקובץ החדש שיצרת! (אם שמת אותו בתיקייה אחרת, עדכני את הנתיב)
+from ai_engine.color_theory import get_complementary_hex
 
 
 def process_new_clothing_item(image_path: str):
@@ -86,7 +90,6 @@ def process_new_clothing_item(image_path: str):
 
     # 6. שמירה במסד הנתונים
     print("6. שומר נתונים ב-SQL...")
-    # הערה: ייתכן שתצטרכי להמיר את yolo_class_id ל-ID האמיתי של הקטגוריה בטבלת categories שלך
     success = insert_new_item_to_db(id_category=yolo_class_id, hex_color=hex_color, image_url=public_url)
 
     if success:
@@ -102,11 +105,12 @@ def process_new_clothing_item(image_path: str):
 # --- הרצת התוכנית ---
 if __name__ == "__main__":
 
-    # --- חלק 1: עיבוד פריט לבוש חדש ---
-    # שימי תמונה כלשהי של בגד בתיקייה של הפרויקט ושני את השם שלה כאן
-    test_image_path = "test_picture20.jpg"
+    # ==========================================
+    # חלק 1: עיבוד פריט לבוש חדש לארון
+    # ==========================================
+    # שימי פה תמונה ברורה של בגד שהמודל יודע לזהות (רצוי על רקע נקי)
+    test_image_path = "test_picture.jpg"
 
-    # נוודא שהתמונה אכן קיימת לפני שמריצים
     if os.path.exists(test_image_path):
         process_new_clothing_item(test_image_path)
     else:
@@ -114,18 +118,33 @@ if __name__ == "__main__":
 
     print("\n-----------------------------------\n")
 
-    # --- חלק 2: מנוע המלצות וחוקי סטייל ---
-    # נניח שזה ה-ID של המשתמש המחובר כרגע שביקש המלצה
-    current_user_id = "מזהה_המשתמש_הנוכחי"
+    # ==========================================
+    # חלק 2: מנוע המלצות וחוקי סטייל (כולל Fallback)
+    # ==========================================
 
-    # הפעלת מנוע הבינה המלאכותית שלנו
+    # ⚠️ חובה: להחליף ב-UUID חוקי ואמיתי מתוך טבלת users שלך ב-Supabase!
+    current_user_id = "הכניסי-כאן-UUID-חוקי"
+
+    # נניח שזה הצבע של הפריט האחרון שהמשתמש העלה (כדי שיהיה לתורת הצבעים על מה לעבוד)
+    current_item_hex = "#1A365D"
+
+    # מנסים קודם להפעיל את מנוע הבינה המלאכותית שלנו (Apriori)
     style_recommendations = generate_style_rules(current_user_id)
 
-    # בדיקה אם חזרה שגיאה (למשל אם אין לו מספיק לוקים בארון כדי ללמוד מהם)
+    # בדיקה: האם אנחנו במצב של "התחלה קרה" (אין מספיק לוקים)?
     if isinstance(style_recommendations, dict) and "error" in style_recommendations:
-        print(style_recommendations["error"])
+        print("❄️ מזוהה מצב 'התחלה קרה' (אין מספיק לוקים). מפעיל מנוע גיבוי מבוסס תורת הצבעים...")
+
+        # הפעלת מנוע הגיבוי מהקובץ החדש
+        recommended_hex = get_complementary_hex(current_item_hex)
+
+        if recommended_hex:
+            print(f"🎨 הפריט הנוכחי הוא בצבע {current_item_hex}")
+            print(f"✨ ההמלצה שלנו: חפשי בארון פריט בצבע המשלים {recommended_hex} כדי ליצור הרמוניה מושלמת!")
+
     else:
-        print("✨ ההמלצות האישיות שהופקו עבורך:")
+        # אם יש מספיק לוקים, ה-AI עובד כרגיל
+        print("✨ ההמלצות האישיות שהופקו עבורך מבוססות AI:")
         for rec in style_recommendations:
             print(
                 f"אם נבחרה קטגוריה {rec['if_chosen_category']} -> כדאי להמליץ על קטגוריה {rec['recommended_category']} (רמת ביטחון: {rec['match_confidence']}%)")
