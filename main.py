@@ -8,6 +8,8 @@ from ultralytics import YOLO
 from ai_engine.image_processing import remove_background, get_dominant_hex_color
 from ai_engine.cloud_storage import upload_image_to_storage
 from database.db_manager import insert_new_item_to_db
+from ai_engine.recommendation_engine import generate_style_rules
+
 
 def process_new_clothing_item(image_path: str):
     print(f"--- מתחיל עיבוד לתמונה: {image_path} ---")
@@ -31,8 +33,6 @@ def process_new_clothing_item(image_path: str):
 
     # חילוץ הקואורדינטות של הריבוע החוסם (Bounding Box)
     x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-
-    # 2. חיתוך התמונה המקורית לפי הקואורדינטות
 
     # 2. חיתוך התמונה המקורית לפי הקואורדינטות (עם הוספת שוליים - Padding)
     print("2. חותך את הפריט מהתמונה (כולל שוליים)...")
@@ -93,14 +93,16 @@ def process_new_clothing_item(image_path: str):
         print("התהליך הושלם בהצלחה! הפריט נוסף לארון.")
 
     # 7. ניקיון - מחיקת הקבצים הזמניים שנוצרו על המחשב
-    # if os.path.exists(temp_cropped_path):
-    #     os.remove(temp_cropped_path)
-    # if os.path.exists(temp_clean_path):
-    #     os.remove(temp_clean_path)
+    if os.path.exists(temp_cropped_path):
+        os.remove(temp_cropped_path)
+    if os.path.exists(temp_clean_path):
+        os.remove(temp_clean_path)
 
 
 # --- הרצת התוכנית ---
 if __name__ == "__main__":
+
+    # --- חלק 1: עיבוד פריט לבוש חדש ---
     # שימי תמונה כלשהי של בגד בתיקייה של הפרויקט ושני את השם שלה כאן
     test_image_path = "test_picture20.jpg"
 
@@ -109,3 +111,21 @@ if __name__ == "__main__":
         process_new_clothing_item(test_image_path)
     else:
         print(f"לא מצאתי את התמונה: {test_image_path}. אנא ודאי שהיא בתיקייה.")
+
+    print("\n-----------------------------------\n")
+
+    # --- חלק 2: מנוע המלצות וחוקי סטייל ---
+    # נניח שזה ה-ID של המשתמש המחובר כרגע שביקש המלצה
+    current_user_id = "מזהה_המשתמש_הנוכחי"
+
+    # הפעלת מנוע הבינה המלאכותית שלנו
+    style_recommendations = generate_style_rules(current_user_id)
+
+    # בדיקה אם חזרה שגיאה (למשל אם אין לו מספיק לוקים בארון כדי ללמוד מהם)
+    if isinstance(style_recommendations, dict) and "error" in style_recommendations:
+        print(style_recommendations["error"])
+    else:
+        print("✨ ההמלצות האישיות שהופקו עבורך:")
+        for rec in style_recommendations:
+            print(
+                f"אם נבחרה קטגוריה {rec['if_chosen_category']} -> כדאי להמליץ על קטגוריה {rec['recommended_category']} (רמת ביטחון: {rec['match_confidence']}%)")
