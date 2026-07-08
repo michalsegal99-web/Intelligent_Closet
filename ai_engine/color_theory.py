@@ -52,7 +52,7 @@ def find_best_color_match_in_closet(ideal_hex: str, user_closet_items: list, bas
                                     base_item_id: int):
     """
     עוברת על כל הפריטים בארון של המשתמש, ובוחרת את הפריט שהצבע שלו הכי קרוב לצבע האידיאלי שרצינו.
-    מסננת מראש פריטים שלא הגיוני לשלב ביחד, ומונעת בחירה של הפריט עצמו.
+    מסננת מראש פריטים שלא הגיוני לשלב ביחד או שנמצאים בכביסה, ומונעת בחירה של הפריט עצמו.
     """
     if not user_closet_items:
         return None
@@ -61,15 +61,19 @@ def find_best_color_match_in_closet(ideal_hex: str, user_closet_items: list, bas
     min_distance = float('inf')
 
     for item in user_closet_items:
-        # 1. דילוג על הפריט עצמו כדי לא להמליץ עליו
+        # 1. דילוג על הפריט עצמו כדי לא להמליץ עליו פעמיים
         if item.get("id_item") == base_item_id:
+            continue
+
+        # 2. סינון פריטים שבכביסה
+        if item.get("laundry_state", False):
             continue
 
         item_category = item.get("id_category")
 
-        # 2. בדיקה לוגית - אם השילוב לא הגיוני, מדלגים לפריט הבא
-        #if not is_valid_combination(base_item_category, item_category):
-           # continue
+        # 3. בדיקה לוגית - אם השילוב לא הגיוני, מדלגים לפריט הבא
+        if not is_valid_combination(base_item_category, item_category):
+            continue
 
         item_hex = item.get("hex_color")
         if not item_hex:

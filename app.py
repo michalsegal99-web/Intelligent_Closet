@@ -9,6 +9,18 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 # ייבוא החיבור למסד הנתונים
 from database.db_manager import supabase
 
+
+# פונקציית העדכון של הכביסה (Callback) שפועלת ברקע
+def toggle_laundry_callback(item_id, widget_key):
+    from database.db_manager import update_laundry_status
+    new_status = st.session_state[widget_key]
+    success = update_laundry_status(item_id, new_status)
+    if success:
+        st.toast("✅ מצב הכביסה עודכן בהצלחה!")
+    else:
+        st.toast("❌ שגיאה: לא הצלחנו לעדכן את מסד הנתונים.")
+
+
 # הגדרות עמוד בסיסיות
 st.set_page_config(page_title="הארון החכם", page_icon="🪄", layout="wide")
 
@@ -35,13 +47,12 @@ else:
     st.sidebar.warning("🔒 משתמש אורח - אנא התחבר/י")
 
 # תפריט הניווט הראשי
-menu = ["התחברות והרשמה", "הוספת פריט לארון", "קבלת המלצה ללוק"]
+menu = ["התחברות והרשמה", "הארון שלי", "הוספת פריט לארון", "קבלת המלצה ללוק"]
 choice = st.sidebar.radio("לאן תרצה/י לעבור?", menu)
 
 # --- עמוד התחברות והרשמה ---
 if choice == "התחברות והרשמה":
     st.subheader("ניהול משתמשים")
-
     tab1, tab2 = st.tabs(["התחברות למערכת", "יצירת משתמש חדש (הרשמה)"])
 
     with tab1:
@@ -87,47 +98,88 @@ if choice == "התחברות והרשמה":
             else:
                 st.warning("אנא מלא/י את כל השדות")
 
-# --- עמוד הוספת פריט (מוגן) ---
-elif choice == "הוספת פריט לארון":
-    st.subheader("הוספת פריט חדש לארון")
-
-    # איפוס מצב המלצות כשעוברים מסך, כדי שזה יהיה נקי בפעם הבאה
+# --- עמוד הארון שלי (כל הפריטים) ---
+elif choice == "הארון שלי":
+    st.subheader("כל הבגדים שלי 👕👖")
     st.session_state.show_recommendation = False
 
     if not st.session_state.user_id:
-        st.error("⚠️ גישה חסומה! עמוד זה מיועד למשתמשים רשומים בלבד. אנא עבור/י ללשונית התחברות.")
+        st.error("⚠️ גישה חסומה! עמוד זה מיועד למשתמשים רשומים בלבד. אנא התחבר/י.")
     else:
-        st.write(f"היי {st.session_state.user_email}, המערכת מוכנה להעלות פריט לארון האישי שלך.")
+        with st.spinner("פותח את הארון... 🚪"):
+            try:
+                response = supabase.table("items").select("*").eq("id_user", st.session_state.user_id).execute()
+                items = response.data
 
-        uploaded_file = st.file_uploader("העלה/י תמונה של הפריט", type=['jpg', 'png', 'jpeg'])
+                if not items:
+                    st.info("הארון ריק כרגע. אפשר לעבור לעמוד 'הוספת פריט לארון' כדי להתחיל!")
+                else:
+                    st.write(f"מצאנו **{len(items)}** פריטים בארון:")
+                    st.divider()
 
+                    cols_per_row = 4
+                    for i in range(0, len(items), cols_per_row):
+                        cols = st.columns(cols_per_row)
+                        for j, col in enumerate(cols):
+                            if i + j < len(items):
+                                item = items[i + j]
+                                with col:
+                                    if item.get("image_url"):
+                                        st.image(item["image_url"], use_container_width=True)
+                                    else:
+                                        st.write("אין תמונה לפריט זה")
+
+                                    st.caption(f"קטגוריה: {item.get('id_category', 'לא ידוע')}")
+                                    if item.get('hex_color'):
+                                        st.caption(f"צבע עיקרי: {item.get('hex_color')}")
+
+                                    # שימוש בשם העמודה המעודכן: laundry_state
+                                    current_laundry_status = item.get("laundry_state", False)
+                                    widget_key = f"laundry_{item['id_item']}"
+
+                                    # שימוש ב-Callback לשמירה אמינה ויציבה
+                                    st.toggle(
+                                        "בכביסה 🧺",
+                                        value=current_laundry_status,
+                                        key=widget_key,
+                                        on_change=toggle_laundry_callback,
+                                        args=(item["id_item"], widget_key)
+                                    )
+
+                        st.write("")
+            except Exception as e:
+                st.error(f"אירעה שגיאה בשליפת הפריטים: {e}")
+
+# --- עמוד הוספת פריט (מוגן) ---
+elif choice == "הוספת פריט לארון":
+    st.subheader("הוספת פריט חדש לארון")
+    st.session_state.show_recommendation = False
+
+    if not st.session_state.user_id:
+        st.error("⚠️ גישה חסומה! עמוד זה מיועד למשתמשים רשומים בלבד. אנא התחבר/י.")
+    else:
+        st.write(f"היי {st.session_state.user_email}, המערכת מוכנה להעלות פריט לארון האישי.")
+
+        uploaded_file = st.file_uploader("העלאת תמונה של הפריט", type=['jpg', 'png', 'jpeg'])
         if uploaded_file is not None:
             st.image(uploaded_file, width=300, caption="התמונה שהועלתה")
-
-            if st.button("עבד תמונה ושמור בארון שלי"):
-
+            if st.button("עיבוד התמונה ושמירה בארון"):
                 with st.spinner('הבינה המלאכותית מנתחת את הפריט, מנקה רקע ומחלצת צבעים... 🪄'):
                     temp_image_path = f"temp_{uploaded_file.name}"
                     with open(temp_image_path, "wb") as f:
                         f.write(uploaded_file.getbuffer())
 
                     try:
-                        # הרצת ה-AI בתהליך (Process) מבודד לחלוטין למניעת קריסות שרת
                         process_result = subprocess.run(
                             [sys.executable, "ai_worker.py", temp_image_path, st.session_state.user_id],
-                            capture_output=True,
-                            text=True,
-                            encoding="utf-8"
+                            capture_output=True, text=True, encoding="utf-8"
                         )
-
                         if process_result.returncode == 0:
-                            st.success("הפריט נותח ונשמר בארון שלך בהצלחה! 👕✨")
+                            st.success("הפריט נותח ונשמר בארון בהצלחה! 👕✨")
                         else:
                             st.error(f"אופס, משהו השתבש בעיבוד:\n{process_result.stderr or process_result.stdout}")
-
                     except Exception as e:
                         st.error(f"שגיאה בהרצת העיבוד: {e}")
-
                     finally:
                         if os.path.exists(temp_image_path):
                             os.remove(temp_image_path)
@@ -139,90 +191,83 @@ elif choice == "קבלת המלצה ללוק":
     if not st.session_state.user_id:
         st.error("⚠️ יש להתחבר כדי לקבל המלצות.")
     else:
-        st.write(
-            "מנוע הבינה המלאכותית שלנו סורק את היסטוריית הלוקים שלך כדי ללמוד את הטעם האישי שלך ולהציע שילובים מנצחים!")
+        st.write("מנוע הבינה המלאכותית שלנו סורק את היסטוריית הלוקים כדי ללמוד את הטעם האישי ולהציע שילובים מנצחים!")
 
-        # 1. שומרים בזיכרון שלחצו על הכפתור כדי שלא ייעלם
-        if st.button("ייצר לי המלצות סטייל", type="primary"):
+        if st.button("ייצור המלצות סטייל", type="primary"):
             st.session_state.show_recommendation = True
 
-        # 2. בודקים את הזיכרון במקום לחכות ללחיצה
         if st.session_state.get("show_recommendation", False):
-
-            from ai_engine.recommendation_engine import generate_style_rules
+            from ai_engine.recommendation_engine import generate_proposed_looks
             from ai_engine.color_theory import get_complementary_hex, find_best_color_match_in_closet
             from database.db_manager import get_user_closet_items, save_look_to_db
 
-            with st.spinner("האלגוריתם מנתח את הארון שלך... 🧠"):
-                recommendations = generate_style_rules(st.session_state.user_id)
+            with st.spinner("האלגוריתם מנתח את הארון ומייצר לוקים... 🧠"):
+                looks_results = generate_proposed_looks(st.session_state.user_id)
 
-                # מצב "התחלה קרה" - גיבוי לתורת הצבעים
-                if isinstance(recommendations, dict) and "error" in recommendations:
-                    st.warning("❄️ ה-AI עדיין לומד את הסטייל שלך. בינתיים, מפעיל מנוע גיבוי מבוסס תורת הצבעים...")
-
+                if isinstance(looks_results, dict) and "error" in looks_results:
+                    st.warning("❄️ ה-AI עדיין לומד את הסטייל. בינתיים, מופעל מנוע גיבוי מבוסס תורת הצבעים...")
                     closet_items = get_user_closet_items(st.session_state.user_id)
 
                     if not closet_items:
-                        st.info("הארון שלך ריק לגמרי! קודם תוסיף/י כמה פריטים בעמוד 'הוספת פריט'.")
+                        st.info("הארון ריק לגמרי! קודם יש להוסיף כמה פריטים בעמוד 'הוספת פריט'.")
                     elif len(closet_items) < 2:
-                        st.info("יש לך רק פריט אחד בארון. תוסיף/י עוד משהו כדי שנוכל לייצר התאמה!")
+                        st.info("יש רק פריט אחד בארון. כדאי להוסיף עוד משהו כדי שנוכל לייצר התאמה!")
                     else:
                         latest_item = closet_items[-1]
                         item_color = latest_item.get('hex_color')
                         item_category = latest_item.get('id_category')
                         item_id = latest_item.get('id_item')
 
-                        st.write("🎨 מנסים למצוא התאמה לפריט האחרון שהוספת לארון...")
-
+                        st.write("🎨 מנסים למצוא התאמה לפריט האחרון שהוסף לארון...")
                         ideal_hex = get_complementary_hex(item_color)
-
-                        # מעבירים גם קטגוריה וגם מזהה פריט כדי למנוע כפילויות לוגיות
                         best_match = find_best_color_match_in_closet(ideal_hex, closet_items, item_category, item_id)
 
                         if best_match:
-                            st.success("✨ מצאנו התאמה בארון שלך לפי גלגל הצבעים וההיגיון!")
-
+                            st.success("✨ נמצאה התאמה בארון לפי גלגל הצבעים וההיגיון!")
                             col1, col2 = st.columns(2)
                             with col1:
-                                st.markdown("### הפריט האחרון שהעלית:")
-                                st.markdown(f"**צבע דומיננטי:** `{item_color}`")
+                                st.markdown("### הפריט האחרון שהועלה:")
                                 if latest_item.get('image_url'):
                                     st.image(latest_item.get('image_url'), width=150)
-
                             with col2:
                                 st.markdown("### 🎯 הפריט המשלים המומלץ:")
-                                st.markdown(f"**צבע דומיננטי:** `{best_match.get('hex_color')}`")
                                 if best_match.get('image_url'):
                                     st.image(best_match.get('image_url'), width=150)
 
-                            # כפתור השמירה שיעבוד בזכות מנגנון הזיכרון
-                            if st.button("שמור את הלוק הזה בארון שלי!"):
-                                success, message = save_look_to_db(
-                                    st.session_state.user_id,
-                                    [item_id, best_match.get('id_item')]
-                                )
+                            if st.button("שמירת הלוק בארון!"):
+                                success, message = save_look_to_db(st.session_state.user_id,
+                                                                   [item_id, best_match.get('id_item')])
                                 if success:
                                     st.success(message)
-                                    # אנחנו מאפסים את הזיכרון כדי שהתהליך יסתיים והעמוד יחזור לקדמותו
                                     st.session_state.show_recommendation = False
                                 else:
                                     st.error(f"הייתה בעיה בשמירת הלוק: {message}")
                         else:
-                            st.info("לא מצאנו כרגע בארון פריט מתאים שמשלים אותו בדיוק. נסה/י לגוון את הפריטים בארון!")
+                            st.info("לא מצאנו כרגע בארון פריט מתאים שמשלים אותו בדיוק. כדאי לגוון את הפריטים בארון!")
 
-                elif not recommendations:
-                    st.info("עדיין אין מספיק חוקיות ברורה בלוקים שלך כדי לייצר המלצות בוודאות גבוהה.")
-
-                else:
+                elif isinstance(looks_results, list) and len(looks_results) > 0:
                     st.balloons()
-                    st.success(f"✨ מצאנו {len(recommendations)} חוקי סטייל שמאפיינים אותך!")
+                    st.success(f"✨ הורכבו במיוחד {len(looks_results)} לוקים מנצחים!")
 
-                    for idx, rec in enumerate(recommendations):
-                        st.markdown(f"### 🎯 המלצה #{idx + 1}")
-                        st.markdown(
-                            f"אם בחרת ללבוש פריט מקטגוריה **{rec['if_chosen_category']}**,<br>"
-                            f"אנחנו ממליצים לשלב איתו פריט מקטגוריה **{rec['recommended_category']}**.",
-                            unsafe_allow_html=True
-                        )
-                        st.caption(f"רמת דיוק וביטחון של האלגוריתם: {rec['match_confidence']}%")
+                    for idx, look in enumerate(looks_results):
+                        st.markdown(f"### לוק מוצע #{idx + 1}")
+                        cols = st.columns(len(look["items"]))
+                        for i, item in enumerate(look["items"]):
+                            with cols[i]:
+                                if item.get("image_url"):
+                                    st.image(item["image_url"], use_container_width=True)
+                                else:
+                                    st.write(f"פריט מקטגוריה {item.get('id_category')}")
+
+                        col1, col2 = st.columns([1, 4])
+                        with col1:
+                            if st.button("שמירת לוק", key=f"save_{idx}"):
+                                item_ids = [item["id_item"] for item in look["items"]]
+                                success, msg = save_look_to_db(st.session_state.user_id, item_ids)
+                                if success:
+                                    st.success("הלוק נשמר!")
+                                else:
+                                    st.error(msg)
                         st.divider()
+                else:
+                    st.info("אירעה שגיאה לא צפויה בשליפת הלוקים.")

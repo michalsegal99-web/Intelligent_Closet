@@ -94,3 +94,18 @@ def save_look_to_db(user_id: str, item_ids_list: list):
     except Exception as e:
         # החזרה כפולה גם במקרה של שגיאה
         return False, f"שגיאה בשמירה: {str(e)}"
+
+
+def update_laundry_status(item_id: int, new_state: bool):
+    """
+    מעדכן את מצב הכביסה של פריט ספציפי במסד הנתונים.
+    """
+    try:
+        response = supabase.table("items").update(
+            {"laundry_state": new_state}
+        ).eq("id_item", item_id).execute()
+
+        return True
+    except Exception as e:
+        print(f"שגיאה בעדכון מצב כביסה: {e}")
+        return False
