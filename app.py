@@ -46,8 +46,8 @@ if st.session_state.user_id:
 else:
     st.sidebar.warning("🔒 משתמש אורח - אנא התחבר/י")
 
-# תפריט הניווט הראשי
-menu = ["התחברות והרשמה", "הארון שלי", "הוספת פריט לארון", "קבלת המלצה ללוק"]
+# תפריט הניווט הראשי - עכשיו כולל את הסטייליסט לקניות!
+menu = ["התחברות והרשמה", "הארון שלי", "הוספת פריט לארון", "קבלת המלצה ללוק", "הסטייליסט לקניות 🛒"]
 choice = st.sidebar.radio("לאן תרצה/י לעבור?", menu)
 
 # --- עמוד התחברות והרשמה ---
@@ -133,11 +133,9 @@ elif choice == "הארון שלי":
                                     if item.get('hex_color'):
                                         st.caption(f"צבע עיקרי: {item.get('hex_color')}")
 
-                                    # שימוש בשם העמודה המעודכן: laundry_state
                                     current_laundry_status = item.get("laundry_state", False)
                                     widget_key = f"laundry_{item['id_item']}"
 
-                                    # שימוש ב-Callback לשמירה אמינה ויציבה
                                     st.toggle(
                                         "בכביסה 🧺",
                                         value=current_laundry_status,
@@ -145,7 +143,6 @@ elif choice == "הארון שלי":
                                         on_change=toggle_laundry_callback,
                                         args=(item["id_item"], widget_key)
                                     )
-
                         st.write("")
             except Exception as e:
                 st.error(f"אירעה שגיאה בשליפת הפריטים: {e}")
@@ -271,3 +268,50 @@ elif choice == "קבלת המלצה ללוק":
                         st.divider()
                 else:
                     st.info("אירעה שגיאה לא צפויה בשליפת הלוקים.")
+
+# --- עמוד הסטייליסט לקניות (הפיצ'ר החדש!) ---
+elif choice == "הסטייליסט לקניות 🛒":
+    st.subheader("מה הפריט שהכי חסר לי בארון? 🛍️")
+
+    if not st.session_state.user_id:
+        st.error("⚠️ יש להתחבר כדי לקבל המלצות קנייה.")
+    else:
+        st.write(
+            "מנוע הבינה המלאכותית יסרוק עכשיו את כל הבגדים שלך, ויחשב איזה פריט חדש יאפשר לך להרכיב הכי הרבה לוקים חדשים ומהממים!")
+
+        if st.button("סרוק את הארון שלי 🔍", type="primary"):
+            from ai_engine.shopping_advisor import recommend_next_purchase
+
+            with st.spinner("מחשב אינסוף שילובים אפשריים... 🧠"):
+                recommendation = recommend_next_purchase(st.session_state.user_id)
+
+                if "error" in recommendation:
+                    st.info(recommendation["error"])
+                else:
+                    st.balloons()
+                    st.success("🎉 מצאנו את הפריט המושלם עבורך!")
+
+                    st.markdown(f"### כדאי לך לקנות: **{recommendation['recommended_category_name']}**")
+
+                    hex_color = recommendation['recommended_hex']
+                    st.markdown(f"בצבע הזה: **{hex_color}**")
+                    st.markdown(
+                        f"""
+                        <div style="background-color: {hex_color}; width: 100px; height: 100px; border-radius: 15px; border: 2px solid #ddd; box-shadow: 2px 2px 5px rgba(0,0,0,0.1);"></div>
+                        <br>
+                        """,
+                        unsafe_allow_html=True
+                    )
+
+                    st.write(
+                        f"💡 **למה?** כי הפריט הזה לבדו ישלים לך **{recommendation['matches_count']}** פריטים שכבר קיימים אצלך בארון!")
+
+                    st.markdown("#### הפריטים שתוכל/י לשלב איתו מיד:")
+                    matched_items = recommendation.get("matched_items", [])
+
+                    if matched_items:
+                        cols = st.columns(min(len(matched_items), 4))
+                        for i, item in enumerate(matched_items[:4]):
+                            with cols[i]:
+                                if item.get("image_url"):
+                                    st.image(item["image_url"], use_container_width=True)
