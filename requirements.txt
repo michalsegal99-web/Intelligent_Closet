@@ -1,0 +1,10 @@
+streamlit
+supabase
+python-dotenv
+pillow
+numpy
+pandas
+scikit-learn
+rembg[cpu]
+ultralytics
+apyori
